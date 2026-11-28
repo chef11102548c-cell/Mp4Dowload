@@ -1,13 +1,13 @@
 import { Queue } from 'bullmq';
-import IORedis from 'ioredis';
+import { Redis } from 'ioredis';
 import { config } from './config.js';
 
 // ---------------------------------------------------------------------------
 // Redis connection factory – each consumer (Queue / Worker) gets its own
 // connection so they don't interfere with each other's blocking calls.
 // ---------------------------------------------------------------------------
-export function createRedisConnection(): IORedis {
-  return new IORedis(config.redisUrl, {
+export function createRedisConnection(): Redis {
+  return new Redis(config.redisUrl, {
     maxRetriesPerRequest: null, // required by BullMQ
     enableReadyCheck: false,
   });
