@@ -1,0 +1,57 @@
+{
+  "app": {
+    "title": "SaveClip — Download YouTube & TikTok Videos",
+    "subtitle": "Convert and download videos to MP4 or MP3 easily",
+    "brand": "SaveClip"
+  },
+  "input": {
+    "placeholder": "Paste a YouTube or TikTok link here…",
+    "check": "Check",
+    "checking": "Checking…",
+    "changeUrl": "Change link",
+    "disclaimer": "Only use content you own or have permission to download. Downloading copyrighted content without authorization may violate the law and the source platform's terms of service. You are solely responsible for your use of this service."
+  },
+  "info": {
+    "duration": "Duration",
+    "channel": "Channel"
+  },
+  "format": {
+    "title": "Choose Format",
+    "video": "Video (MP4)",
+    "audio": "Audio (MP3)",
+    "quality": "Quality"
+  },
+  "convert": {
+    "terms": "I own this content or have the right to download it",
+    "button": "Convert",
+    "converting": "Converting…"
+  },
+  "progress": {
+    "queued": "Queued…",
+    "processing": "Processing…",
+    "uploading": "Uploading…",
+    "almost": "Almost done…"
+  },
+  "download": {
+    "button": "Download",
+    "expires": "Link expires in",
+    "expired": "Link has expired",
+    "newConversion": "Convert another"
+  },
+  "errors": {
+    "invalidUrl": "Please enter a valid YouTube or TikTok link",
+    "turnstile": "Please verify you are not a bot",
+    "rateLimit": "Too many requests. Please try again later.",
+    "generic": "Something went wrong. Please try again.",
+    "termsRequired": "Please accept the terms before proceeding"
+  },
+  "nav": {
+    "terms": "Terms of Service",
+    "privacy": "Privacy Policy",
+    "takedown": "DMCA / Takedown"
+  },
+  "theme": {
+    "light": "Light mode",
+    "dark": "Dark mode"
+  }
+}

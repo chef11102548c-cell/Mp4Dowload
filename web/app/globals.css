@@ -1,0 +1,94 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --bg-primary: #ffffff;
+    --bg-secondary: #f9fafb;
+    --bg-card: #ffffff;
+    --text-primary: #111827;
+    --text-secondary: #6b7280;
+    --border-color: #e5e7eb;
+  }
+
+  .dark {
+    --bg-primary: #030712;
+    --bg-secondary: #111827;
+    --bg-card: #1f2937;
+    --text-primary: #f9fafb;
+    --text-secondary: #9ca3af;
+    --border-color: #374151;
+  }
+
+  body {
+    @apply bg-[var(--bg-primary)] text-[var(--text-primary)] transition-colors duration-200;
+  }
+}
+
+@layer components {
+  .card {
+    @apply bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl shadow-sm;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3
+           bg-primary-600 text-white font-semibold
+           hover:bg-primary-700 active:bg-primary-800
+           disabled:opacity-50 disabled:cursor-not-allowed
+           transition-colors duration-150;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3
+           bg-[var(--bg-secondary)] text-[var(--text-primary)] font-semibold
+           border border-[var(--border-color)]
+           hover:bg-gray-100 dark:hover:bg-gray-700
+           disabled:opacity-50 disabled:cursor-not-allowed
+           transition-colors duration-150;
+  }
+
+  .input-field {
+    @apply w-full rounded-xl border border-[var(--border-color)]
+           bg-[var(--bg-card)] px-4 py-3
+           text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]
+           focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent
+           transition-shadow duration-150;
+  }
+
+  /* Clean typography for Terms, Privacy, Takedown pages without extra plugins */
+  .prose {
+    @apply text-[var(--text-primary)] leading-relaxed space-y-4;
+  }
+  .prose h1 {
+    @apply text-2xl sm:text-3xl font-bold tracking-tight mb-4;
+  }
+  .prose h2 {
+    @apply text-lg sm:text-xl font-semibold mt-6 mb-2;
+  }
+  .prose p {
+    @apply text-sm sm:text-base text-[var(--text-secondary)];
+  }
+  .prose ul,
+  .prose ol {
+    @apply pl-6 space-y-1.5 text-sm sm:text-base text-[var(--text-secondary)];
+  }
+  .prose ul {
+    @apply list-disc;
+  }
+  .prose ol {
+    @apply list-decimal;
+  }
+  .prose a {
+    @apply text-primary-600 dark:text-primary-400 underline hover:opacity-80;
+  }
+  .prose strong {
+    @apply font-semibold text-[var(--text-primary)];
+  }
+}
+
+/* Turnstile widget centering */
+.cf-turnstile {
+  display: flex;
+  justify-content: center;
+}

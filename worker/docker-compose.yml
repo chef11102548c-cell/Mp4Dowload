@@ -1,0 +1,65 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: media-redis
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - noeviction
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - internal
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: media-worker
+    depends_on:
+      redis:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      PORT: "3001"
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      TEMP_DIR: /tmp/media-worker
+    ports:
+      # Bind localhost only; expose externally through HTTPS reverse proxy (Caddy/Nginx/Cloudflare Tunnel)
+      - "127.0.0.1:3001:3001"
+    volumes:
+      - worker_tmp:/tmp/media-worker
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+        reservations:
+          cpus: "0.5"
+          memory: 512M
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    networks:
+      - internal
+
+volumes:
+  redis_data:
+  worker_tmp:
+
+networks:
+  internal:
+    driver: bridge
