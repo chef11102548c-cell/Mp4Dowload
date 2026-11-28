@@ -4,6 +4,9 @@ import { verifyTurnstile } from '@/lib/turnstile';
 import { checkInfoRateLimit, hashIP } from '@/lib/ratelimit';
 import { fetchVideoInfo, WorkerError } from '@/lib/worker-client';
 
+export const maxDuration = 30;
+export const dynamic = 'force-dynamic';
+
 const SUPPORTED_FORMATS = {
   mp4: ['360', '720', '1080'],
   mp3: ['128', '192', '320'],

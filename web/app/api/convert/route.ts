@@ -4,6 +4,9 @@ import { verifyTurnstile } from '@/lib/turnstile';
 import { checkConvertRateLimit, hashIP } from '@/lib/ratelimit';
 import { createJob, WorkerError } from '@/lib/worker-client';
 
+export const maxDuration = 15;
+export const dynamic = 'force-dynamic';
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => null);

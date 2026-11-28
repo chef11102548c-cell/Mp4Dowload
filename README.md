@@ -220,7 +220,7 @@ worker.yourdomain.com {
 
 5. กด **Deploy**
 
-> **หมายเหตุเรื่อง `vercel.json`:** กำหนด `maxDuration` ของ `/api/info` เป็น 30 วินาที (รองรับบน Vercel Pro และ Hobby ที่เปิด Fluid Compute; หากใช้ Hobby แบบมาตรฐานที่จำกัด 10 วินาที แนะนำให้เปิด Fluid Compute ใน Project Settings)
+> **หมายเหตุเรื่อง `maxDuration` และ `vercel.json`:** สำหรับ Next.js App Router ค่า `maxDuration` ถูกกำหนดผ่าน `export const maxDuration` ในไฟล์ API route (`30` วินาทีสำหรับ `/api/info` และ `15` วินาทีสำหรับ `/api/convert`, `/api/status`) ส่วน `vercel.json` ใช้กำหนด security headers และ `Cache-Control: no-store` สำหรับ `/api/*`
 
 ---
 
