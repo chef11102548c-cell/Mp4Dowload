@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  createElement,
   useContext,
   useState,
   useCallback,
@@ -75,10 +76,10 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     [locale],
   );
 
-  return (
-    <I18nContext.Provider value={{ locale, setLocale, t }}>
-      {children}
-    </I18nContext.Provider>
+  return createElement(
+    I18nContext.Provider,
+    { value: { locale, setLocale, t } },
+    children,
   );
 }
 
