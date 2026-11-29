@@ -1,0 +1,18 @@
+{
+  "apphosting": [
+    {
+      "backendId": "saveclip-web",
+      "rootDir": "web",
+      "ignore": [
+        "node_modules",
+        ".git",
+        ".next",
+        "worker",
+        "docs",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "functions"
+      ]
+    }
+  ]
+}

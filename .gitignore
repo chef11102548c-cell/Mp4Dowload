@@ -14,3 +14,10 @@ dist/
 .DS_Store
 Thumbs.db
 *.log
+
+# Next.js generated types
+next-env.d.ts
+
+# Firebase
+.firebase/
+firebase-debug*.log

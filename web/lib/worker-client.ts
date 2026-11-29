@@ -11,20 +11,32 @@ export class WorkerError extends Error {
   }
 }
 
-async function workerFetch(path: string, init?: RequestInit): Promise<Response> {
+async function workerFetch(
+  path: string,
+  init?: RequestInit,
+  timeoutMs = 12000,
+): Promise<Response> {
   const workerUrl = (process.env.WORKER_URL || 'http://localhost:3001').replace(/\/+$/, '');
   const workerSecret = process.env.WORKER_SECRET || '';
   const url = `${workerUrl}${path}`;
 
-  return fetch(url, {
-    ...init,
-    cache: 'no-store',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${workerSecret}`,
-      ...init?.headers,
-    },
-  });
+  try {
+    return await fetch(url, {
+      ...init,
+      cache: 'no-store',
+      signal: init?.signal ?? AbortSignal.timeout(timeoutMs),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${workerSecret}`,
+        ...init?.headers,
+      },
+    });
+  } catch (err: unknown) {
+    if (err instanceof DOMException && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      throw new WorkerError('Worker request timed out', 504);
+    }
+    throw err;
+  }
 }
 
 // ── Types ───────────────────────────────────────────────────────────────────
@@ -54,10 +66,14 @@ export interface JobStatusResponse {
 // ── API helpers ─────────────────────────────────────────────────────────────
 
 export async function fetchVideoInfo(url: string): Promise<VideoInfoResponse> {
-  const res = await workerFetch('/jobs/info', {
-    method: 'POST',
-    body: JSON.stringify({ url }),
-  });
+  const res = await workerFetch(
+    '/jobs/info',
+    {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    },
+    25000,
+  );
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {

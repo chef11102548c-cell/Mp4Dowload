@@ -2,10 +2,10 @@
 
 ระบบแบ่งการทำงานออกเป็น 2 ส่วนเพื่อความเสถียรและปลอดภัย:
 
-1. **`web/` (Vercel — Next.js App Router)**: หน้าเว็บ UI (รองรับภาษาไทย/อังกฤษ, Dark mode, Responsive) และ API routes บาง ๆ สำหรับตรวจสอบ URL, ตรวจ Cloudflare Turnstile, ทำ Rate Limit ผ่าน Upstash Redis และส่งต่อคำขอไปหา Worker
+1. **`web/` (Firebase App Hosting — Next.js App Router — Blaze plan)**: หน้าเว็บ UI (รองรับภาษาไทย/อังกฤษ, Dark mode, Responsive) และ API routes บาง ๆ สำหรับตรวจสอบ URL, ตรวจ Cloudflare Turnstile, ทำ Rate Limit ผ่าน Upstash Redis และส่งต่อคำขอไปหา Worker
 2. **`worker/` (VPS + Docker — Fastify + BullMQ + Redis)**: รับงานผ่าน HTTP (ยืนยันตัวตนด้วย Bearer secret), ดึง metadata และดาวน์โหลด/แปลงไฟล์ด้วย `yt-dlp` + `ffmpeg` (รันด้วย `spawn` แบบ array args เท่านั้น), อัปโหลดขึ้น Cloudflare R2 และส่งคืน Presigned URL อายุ 20 นาที
 
-> **หมายเหตุสำคัญ:** ห้ามรัน `yt-dlp` หรือ `ffmpeg` บน Vercel Functions เด็ดขาด งานประมวลผลไฟล์ทั้งหมดทำงานบน Docker Worker ใน VPS เท่านั้น
+> **หมายเหตุสำคัญ:** ห้ามรัน `yt-dlp` หรือ `ffmpeg` บน Firebase App Hosting เด็ดขาด งานประมวลผลไฟล์ทั้งหมดทำงานบน Docker Worker ใน VPS เท่านั้น
 
 ---
 
@@ -13,7 +13,7 @@
 
 ```text
 Mp4/
-├── web/                              # Next.js (Deploy บน Vercel)
+├── web/                              # Next.js (Deploy บน Firebase App Hosting)
 │   ├── app/
 │   │   ├── page.tsx                  # หน้าหลัก
 │   │   ├── terms/page.tsx            # ข้อกำหนดการใช้งาน
@@ -27,8 +27,8 @@ Mp4/
 │   ├── dictionaries/                 # th.json, en.json
 │   ├── hooks/                        # use-language.ts
 │   ├── lib/                          # validate-url, ratelimit, turnstile, worker-client, i18n
+│   ├── apphosting.yaml
 │   ├── next.config.mjs
-│   ├── vercel.json
 │   ├── .env.example
 │   └── package.json
 ├── worker/                           # Node.js Worker (Deploy บน VPS ด้วย Docker)
@@ -48,6 +48,7 @@ Mp4/
 │   ├── docker-compose.yml
 │   ├── .env.example
 │   └── package.json
+├── firebase.json
 └── README.md
 ```
 
@@ -77,7 +78,7 @@ Mp4/
 ## ขั้นตอนที่ 2: ตั้งค่า Cloudflare Turnstile (กัน Bot)
 
 1. เข้าสู่ [Cloudflare Dashboard](https://dash.cloudflare.com/) → เมนู **Turnstile** → กด **Add widget**
-2. ตั้งชื่อ Widget และเพิ่ม **Hostname** ของเว็บคุณ (เช่น `yourdomain.com`, `*.vercel.app` และ `localhost` สำหรับทดสอบ)
+2. ตั้งชื่อ Widget และเพิ่ม **Hostname** ของเว็บคุณ (เช่น `yourdomain.com`, `*.hosted.app` และ `localhost` สำหรับทดสอบ)
 3. เลือก Widget Mode: **Managed** (แนะนำ)
 4. กด Create แล้วจดค่าเก็บไว้:
    - **Site Key** → ใส่ใน `NEXT_PUBLIC_TURNSTILE_SITE_KEY`
@@ -85,7 +86,7 @@ Mp4/
 
 ---
 
-## ขั้นตอนที่ 3: ตั้งค่า Upstash Redis (Rate Limit บน Vercel)
+## ขั้นตอนที่ 3: ตั้งค่า Upstash Redis (Rate Limit บน Firebase App Hosting)
 
 1. เข้าสู่ [Upstash Console](https://console.upstash.com/) → **Create Database**
 2. เลือก Region ที่ใกล้ผู้ใช้งาน (เช่น `ap-southeast-1` Singapore)
@@ -101,7 +102,7 @@ Mp4/
 
 ## ขั้นตอนที่ 4: สร้าง Shared Secret
 
-สร้างรหัสลับแบบสุ่มสำหรับใช้ยืนยันตัวตนระหว่าง `web` (Vercel) และ `worker` (VPS):
+สร้างรหัสลับแบบสุ่มสำหรับใช้ยืนยันตัวตนระหว่าง `web` (Firebase App Hosting) และ `worker` (VPS):
 
 ```bash
 openssl rand -hex 32
@@ -201,26 +202,22 @@ worker.yourdomain.com {
 
 ---
 
-## ขั้นตอนที่ 6: Deploy Web บน Vercel
+## ขั้นตอนที่ 6: Deploy Web บน Firebase App Hosting
 
-1. Push โปรเจกต์ขึ้น GitHub / GitLab / Bitbucket
-2. เข้า [Vercel Dashboard](https://vercel.com/new) → Import Repository
-3. ตั้ง **Root Directory** เป็น `web`
-4. เพิ่ม **Environment Variables** ใน Vercel Project Settings:
-
-| ตัวแปร | ตัวอย่างค่า |
-|---|---|
-| `WORKER_URL` | `https://worker.yourdomain.com` |
-| `WORKER_SECRET` | `<ค่าเดียวกับใน worker/.env>` |
-| `TURNSTILE_SECRET_KEY` | `<Cloudflare Turnstile Secret Key>` |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | `<Cloudflare Turnstile Site Key>` |
-| `UPSTASH_REDIS_REST_URL` | `https://xxxx.upstash.io` |
-| `UPSTASH_REDIS_REST_TOKEN` | `<Upstash Token>` |
-| `NEXT_PUBLIC_DMCA_EMAIL` | `dmca@yourdomain.com` |
-
-5. กด **Deploy**
-
-> **หมายเหตุเรื่อง `maxDuration` และ `vercel.json`:** สำหรับ Next.js App Router ค่า `maxDuration` ถูกกำหนดผ่าน `export const maxDuration` ในไฟล์ API route (`30` วินาทีสำหรับ `/api/info` และ `15` วินาทีสำหรับ `/api/convert`, `/api/status`) ส่วน `vercel.json` ใช้กำหนด security headers และ `Cache-Control: no-store` สำหรับ `/api/*`
+1. เปิดใช้งาน **Blaze plan** ใน Firebase Console และติดตั้ง Firebase CLI (`npm install -g firebase-tools` แล้ว `firebase login`)
+2. สร้าง App Hosting Backend (`firebase apphosting:backends:create` โดยตั้ง backend ID เป็น `saveclip-web` และ Root directory เป็น `web` หรือเชื่อมต่อ GitHub Repository ใน Firebase Console → App Hosting โดยตั้ง App root directory เป็น `web`)
+3. ตั้งค่า Secrets ใน Google Cloud Secret Manager และให้สิทธิ์ Backend:
+   ```bash
+   firebase apphosting:secrets:set WORKER_SECRET
+   firebase apphosting:secrets:set TURNSTILE_SECRET_KEY
+   firebase apphosting:secrets:set UPSTASH_REDIS_REST_TOKEN
+   firebase apphosting:secrets:grantaccess WORKER_SECRET,TURNSTILE_SECRET_KEY,UPSTASH_REDIS_REST_TOKEN --backend saveclip-web
+   ```
+4. แก้ไขค่า Environment Variables ที่ไม่ใช่ความลับใน `web/apphosting.yaml` (`NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `NEXT_PUBLIC_DMCA_EMAIL`, `WORKER_URL`, `UPSTASH_REDIS_REST_URL`) หรือตั้ง Override ใน Firebase Console → App Hosting → Settings → Environment (โดยตัวแปร `NEXT_PUBLIC_*` ต้องเปิด `availability: [BUILD, RUNTIME]` เพื่อฝังค่าตอน `next build`)
+5. Deploy ได้ 2 วิธี:
+   - **ผ่าน GitHub Integration:** Push โค้ดขึ้น Branch ที่เชื่อมต่อไว้ ระบบจะ Build และ Deploy อัตโนมัติ
+   - **ผ่าน Firebase CLI:** รันจาก root ของโปรเจกต์ `firebase deploy --only apphosting:saveclip-web`
+6. หมายเหตุเรื่อง `headers()` และ `maxDuration`: security headers และ `Cache-Control: no-store, max-age=0` สำหรับ `/api/*` ถูกกำหนดไว้ใน `web/next.config.mjs` แล้ว (แทนที่ `vercel.json` เดิม) ส่วน `worker-client.ts` มี timeout 25 วินาทีสำหรับ `/api/info` และ 12 วินาทีสำหรับ `/api/convert` และ `/api/status`
 
 ---
 
@@ -270,7 +267,7 @@ curl -s https://worker.yourdomain.com/jobs/<JOB_ID> \
 
 ### 7.2 ทดสอบ End-to-End ผ่านหน้าเว็บ
 
-1. เปิด URL ของ Vercel ในเบราว์เซอร์ (ทดสอบทั้งบน Desktop และมือถือ, โหมดสว่าง/มืด, และปุ่มสลับภาษา TH/EN)
+1. เปิด URL ของ Firebase App Hosting (เช่น `https://<backend>.hosted.app` หรือ Custom Domain) ในเบราว์เซอร์ (ทดสอบทั้งบน Desktop และมือถือ, โหมดสว่าง/มืด, และปุ่มสลับภาษา TH/EN)
 2. รอ Turnstile ยืนยันอัตโนมัติ วางลิงก์ YouTube หรือ TikTok แล้วกด **ตรวจสอบ**
 3. ตรวจว่าแสดง thumbnail, ชื่อคลิป, ความยาว, ชื่อช่อง ถูกต้อง
 4. เลือกรูปแบบ `MP4 (360p / 720p / 1080p)` หรือ `MP3 (128 / 192 / 320 kbps)`

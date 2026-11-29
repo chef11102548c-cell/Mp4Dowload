@@ -1,0 +1,52 @@
+# Firebase App Hosting configuration for SaveClip (web/)
+# Docs: https://firebase.google.com/docs/app-hosting/configure
+
+runConfig:
+  cpu: 1
+  memoryMiB: 512
+  concurrency: 80
+  minInstances: 0
+  maxInstances: 10
+
+env:
+  # Public build-time + runtime variables (embedded into client bundle at build time)
+  # Replace placeholder values below or override in Firebase Console -> App Hosting -> Settings -> Environment
+  - variable: NEXT_PUBLIC_TURNSTILE_SITE_KEY
+    value: your-turnstile-site-key
+    availability:
+      - BUILD
+      - RUNTIME
+
+  - variable: NEXT_PUBLIC_DMCA_EMAIL
+    value: dmca@yourdomain.com
+    availability:
+      - BUILD
+      - RUNTIME
+
+  # Runtime-only non-secret configuration
+  - variable: WORKER_URL
+    value: https://worker.yourdomain.com
+    availability:
+      - RUNTIME
+
+  - variable: UPSTASH_REDIS_REST_URL
+    value: https://your-db.upstash.io
+    availability:
+      - RUNTIME
+
+  # Runtime-only secrets stored in Google Cloud Secret Manager
+  # Set via: firebase apphosting:secrets:set <SECRET_NAME>
+  - variable: WORKER_SECRET
+    secret: WORKER_SECRET
+    availability:
+      - RUNTIME
+
+  - variable: TURNSTILE_SECRET_KEY
+    secret: TURNSTILE_SECRET_KEY
+    availability:
+      - RUNTIME
+
+  - variable: UPSTASH_REDIS_REST_TOKEN
+    secret: UPSTASH_REDIS_REST_TOKEN
+    availability:
+      - RUNTIME
