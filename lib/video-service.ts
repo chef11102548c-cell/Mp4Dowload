@@ -272,6 +272,27 @@ export function getYouTubeCookiesArgs(): string[] {
   return ['--cookies', cookiePath];
 }
 
+/** Proxy for every yt-dlp request to YouTube (metadata and media downloads). */
+export function getYouTubeProxyArgs(): string[] {
+  const proxy = process.env.YOUTUBE_PROXY?.trim();
+  if (!proxy) return [];
+
+  let parsed: URL;
+  try {
+    parsed = new URL(proxy);
+  } catch {
+    throw new Error('YOUTUBE_PROXY must be a valid proxy URL');
+  }
+  if (
+    !['http:', 'https:', 'socks4:', 'socks4a:', 'socks5:', 'socks5h:'].includes(
+      parsed.protocol
+    )
+  ) {
+    throw new Error('YOUTUBE_PROXY must use http, https, socks4, or socks5');
+  }
+  return ['--proxy', proxy];
+}
+
 export async function ensureYtDlpBinary(): Promise<string> {
   if (process.platform === 'win32') {
     const winBin = path.join(
@@ -307,12 +328,14 @@ export async function ensureYtDlpBinary(): Promise<string> {
 async function fetchYtDlpInfo(url: string): Promise<YtDlpJsonInfo> {
   const bin = await ensureYtDlpBinary();
   const cookieArgs = getYouTubeCookiesArgs();
+  const proxyArgs = getYouTubeProxyArgs();
 
   return new Promise((resolve, reject) => {
     const proc = spawn(
       bin,
       [
         ...cookieArgs,
+        ...proxyArgs,
         '--js-runtimes',
         `node:${process.execPath}`,
         '--dump-single-json',
@@ -419,14 +442,18 @@ export async function fetchYouTubeInfo(url: string): Promise<VideoInfoResponse> 
   };
 
   const hasCookies = Boolean(process.env.YOUTUBE_COOKIES?.trim());
+  const hasProxy = Boolean(process.env.YOUTUBE_PROXY?.trim());
 
-  if (hasCookies) {
+  if (hasProxy || hasCookies) {
     try {
       await tryYtDlp();
     } catch (err) {
-      console.error('[YouTube yt-dlp error]', err);
+      console.error(
+        hasProxy ? '[YouTube yt-dlp proxy request failed]' : '[YouTube yt-dlp error]',
+        hasProxy ? undefined : err
+      );
     }
-    if (!hasFormats) {
+    if (!hasFormats && !hasProxy) {
       try {
         await tryYoutubeJs();
       } catch (err) {

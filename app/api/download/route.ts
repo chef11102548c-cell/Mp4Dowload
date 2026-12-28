@@ -9,6 +9,7 @@ import {
   ensureYtDlpBinary,
   extractYouTubeVideoId,
   getYouTubeCookiesArgs,
+  getYouTubeProxyArgs,
   sanitizeFilename,
 } from '@/lib/video-service';
 
@@ -128,6 +129,7 @@ export async function GET(request: NextRequest) {
       const uid = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const ffmpegArgs = ffmpegPath ? ['--ffmpeg-location', ffmpegPath] : [];
       const cookieArgs = getYouTubeCookiesArgs();
+      const proxyArgs = getYouTubeProxyArgs();
       const jsRuntimeArgs = ['--js-runtimes', `node:${process.execPath}`];
 
       if (type === 'mp3') {
@@ -136,6 +138,7 @@ export async function GET(request: NextRequest) {
 
         await runProcess(ytdlpBin, [
           ...cookieArgs,
+          ...proxyArgs,
           ...jsRuntimeArgs,
           ...ffmpegArgs,
           '-x',
@@ -168,6 +171,7 @@ export async function GET(request: NextRequest) {
 
       await runProcess(ytdlpBin, [
         ...cookieArgs,
+        ...proxyArgs,
         ...jsRuntimeArgs,
         ...ffmpegArgs,
         '-f',
