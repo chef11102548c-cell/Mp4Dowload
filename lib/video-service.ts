@@ -196,8 +196,49 @@ export async function fetchTikTokInfo(url: string): Promise<VideoInfoResponse> {
   };
 }
 
+function parseCookiesText(): string {
+  const raw = process.env.YOUTUBE_COOKIES?.trim();
+  if (!raw) {
+    return '';
+  }
+
+  let content = raw;
+  if (!raw.includes('\t') && !raw.includes('\n') && !raw.includes('\\n')) {
+    try {
+      const decoded = Buffer.from(raw, 'base64').toString('utf8');
+      if (decoded.includes('\t') || decoded.includes('youtube.com')) {
+        content = decoded;
+      }
+    } catch {
+      // Use raw value as-is
+    }
+  } else if (raw.includes('\\n') && !raw.includes('\n')) {
+    content = raw.replace(/\\n/g, '\n');
+  }
+  return content;
+}
+
+export function getYouTubeCookieHeader(): string {
+  const content = parseCookiesText();
+  if (!content) return '';
+  const pairs: string[] = [];
+  for (const line of content.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const cols = trimmed.split('\t');
+    if (cols.length >= 7) {
+      pairs.push(`${cols[5]}=${cols[6]}`);
+    }
+  }
+  return pairs.join('; ');
+}
+
 export async function getYouTubeClient() {
-  return Innertube.create({ generate_session_locally: true });
+  const cookie = getYouTubeCookieHeader();
+  return Innertube.create({
+    generate_session_locally: true,
+    ...(cookie ? { cookie } : {}),
+  });
 }
 
 interface YtDlpJsonFormat {
@@ -219,23 +260,9 @@ interface YtDlpJsonInfo {
 }
 
 export function getYouTubeCookiesArgs(): string[] {
-  const raw = process.env.YOUTUBE_COOKIES?.trim();
-  if (!raw) {
+  const content = parseCookiesText();
+  if (!content) {
     return [];
-  }
-
-  let content = raw;
-  if (!raw.includes('\t') && !raw.includes('\n') && !raw.includes('\\n')) {
-    try {
-      const decoded = Buffer.from(raw, 'base64').toString('utf8');
-      if (decoded.includes('\t') || decoded.includes('youtube.com')) {
-        content = decoded;
-      }
-    } catch {
-      // Use raw value as-is
-    }
-  } else if (raw.includes('\\n') && !raw.includes('\n')) {
-    content = raw.replace(/\\n/g, '\n');
   }
 
   const cookiePath = path.join(os.tmpdir(), 'clipload-yt-cookies.txt');
@@ -368,27 +395,27 @@ export async function fetchYouTubeInfo(url: string): Promise<VideoInfoResponse> 
   if (hasCookies) {
     try {
       await tryYtDlp();
-    } catch {
-      // Fallback to youtubei.js
+    } catch (err) {
+      console.error('[YouTube yt-dlp error]', err);
     }
     if (!hasFormats) {
       try {
         await tryYoutubeJs();
-      } catch {
-        // Handled below
+      } catch (err) {
+        console.error('[YouTube youtubei.js error]', err);
       }
     }
   } else {
     try {
       await tryYoutubeJs();
-    } catch {
-      // Fallback to yt-dlp
+    } catch (err) {
+      console.error('[YouTube youtubei.js error]', err);
     }
     if (!hasFormats) {
       try {
         await tryYtDlp();
-      } catch {
-        // Handled below
+      } catch (err) {
+        console.error('[YouTube yt-dlp error]', err);
       }
     }
   }
