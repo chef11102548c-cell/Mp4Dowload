@@ -1,15 +1,11 @@
 import { spawn } from 'node:child_process';
-import { createReadStream, promises as fs } from 'node:fs';
+import { createReadStream, existsSync, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import ffmpegPath from 'ffmpeg-static';
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  extractYouTubeVideoId,
-  getYouTubeClient,
-  sanitizeFilename,
-} from '@/lib/video-service';
+import { extractYouTubeVideoId, sanitizeFilename } from '@/lib/video-service';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -42,11 +38,22 @@ function buildContentDisposition(filename: string): string {
   return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
 }
 
-function runFfmpeg(args: string[]): Promise<void> {
-  const bin = ffmpegPath;
-  if (!bin) {
-    return Promise.reject(new Error('ไม่พบ ffmpeg สำหรับรวมไฟล์วิดีโอ'));
+function getYtDlpBinary(): string {
+  const binName = process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp';
+  const localBin = path.join(
+    process.cwd(),
+    'node_modules',
+    'youtube-dl-exec',
+    'bin',
+    binName
+  );
+  if (existsSync(localBin)) {
+    return localBin;
   }
+  return binName;
+}
+
+function runProcess(bin: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const proc = spawn(bin, args, { windowsHide: true });
     let stderr = '';
@@ -58,7 +65,7 @@ function runFfmpeg(args: string[]): Promise<void> {
       if (code === 0) {
         resolve();
       } else {
-        reject(new Error(`ffmpeg exited with code ${code}: ${stderr.slice(-300)}`));
+        reject(new Error(`yt-dlp exited with code ${code}: ${stderr.slice(-400)}`));
       }
     });
   });
@@ -113,7 +120,12 @@ export async function GET(request: NextRequest) {
 
     if (platform === 'youtube') {
       const url = searchParams.get('url') || '';
-      const itagParam = searchParams.get('itag');
+      const maxHeightParam = Number(searchParams.get('maxHeight') || '1080');
+      const maxHeight =
+        Number.isFinite(maxHeightParam) && maxHeightParam > 0
+          ? Math.min(maxHeightParam, 1080)
+          : 1080;
+
       const videoId = extractYouTubeVideoId(url);
       if (!videoId) {
         return NextResponse.json(
@@ -122,51 +134,31 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      const yt = await getYouTubeClient();
-      const info = await yt.getBasicInfo(videoId, { client: 'IOS' });
-      const adaptive = info.streaming_data?.adaptive_formats || [];
-      const combined = info.streaming_data?.formats || [];
-
-      const bestAudio =
-        adaptive
-          .filter(
-            (f) =>
-              f.has_audio &&
-              !f.has_video &&
-              f.url &&
-              f.mime_type?.includes('audio/mp4')
-          )
-          .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0] ||
-        adaptive.find((f) => f.has_audio && f.url);
+      const ytdlpBin = getYtDlpBinary();
+      const uid = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const ffmpegArgs = ffmpegPath ? ['--ffmpeg-location', ffmpegPath] : [];
 
       if (type === 'mp3') {
-        if (!bestAudio?.url || !ffmpegPath) {
-          return NextResponse.json(
-            { error: 'ไม่พบไฟล์เสียงสำหรับวิดีโอนี้' },
-            { status: 404 }
-          );
-        }
+        const outTemplate = path.join(os.tmpdir(), `clipload-${uid}.%(ext)s`);
+        const outFile = path.join(os.tmpdir(), `clipload-${uid}.mp3`);
 
-        const tmpMp3 = path.join(
-          os.tmpdir(),
-          `clipload-${Date.now()}-${Math.random().toString(36).slice(2)}.mp3`
-        );
-        await runFfmpeg([
-          '-y',
-          '-i',
-          bestAudio.url,
-          '-vn',
-          '-acodec',
-          'libmp3lame',
-          '-q:a',
+        await runProcess(ytdlpBin, [
+          ...ffmpegArgs,
+          '-x',
+          '--audio-format',
+          'mp3',
+          '--audio-quality',
           '2',
-          tmpMp3,
+          '--no-playlist',
+          '-o',
+          outTemplate,
+          url,
         ]);
 
-        const stat = await fs.stat(tmpMp3);
-        const nodeStream = createReadStream(tmpMp3);
+        const stat = await fs.stat(outFile);
+        const nodeStream = createReadStream(outFile);
         nodeStream.on('close', () => {
-          fs.unlink(tmpMp3).catch(() => {});
+          fs.unlink(outFile).catch(() => {});
         });
 
         const webStream = Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>;
@@ -177,71 +169,33 @@ export async function GET(request: NextRequest) {
         return new NextResponse(webStream, { status: 200, headers });
       }
 
-      const targetItag = itagParam ? Number(itagParam) : undefined;
-      const selectedVideo =
-        adaptive.find((f) => f.itag === targetItag && f.url) ||
-        adaptive
-          .filter(
-            (f) =>
-              f.has_video &&
-              !f.has_audio &&
-              f.url &&
-              f.mime_type?.includes('video/mp4') &&
-              (f.height || 0) <= 1080
-          )
-          .sort((a, b) => (b.height || 0) - (a.height || 0))[0];
+      const outMp4 = path.join(os.tmpdir(), `clipload-${uid}.mp4`);
+      const formatSelector = `bestvideo[height<=${maxHeight}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=${maxHeight}]+bestaudio/best[height<=${maxHeight}]`;
 
-      if (selectedVideo?.url && bestAudio?.url && ffmpegPath) {
-        const tmpMp4 = path.join(
-          os.tmpdir(),
-          `clipload-${Date.now()}-${Math.random().toString(36).slice(2)}.mp4`
-        );
-        await runFfmpeg([
-          '-y',
-          '-i',
-          selectedVideo.url,
-          '-i',
-          bestAudio.url,
-          '-c:v',
-          'copy',
-          '-c:a',
-          'copy',
-          '-movflags',
-          '+faststart',
-          tmpMp4,
-        ]);
+      await runProcess(ytdlpBin, [
+        ...ffmpegArgs,
+        '-f',
+        formatSelector,
+        '--merge-output-format',
+        'mp4',
+        '--no-playlist',
+        '-o',
+        outMp4,
+        url,
+      ]);
 
-        const stat = await fs.stat(tmpMp4);
-        const nodeStream = createReadStream(tmpMp4);
-        nodeStream.on('close', () => {
-          fs.unlink(tmpMp4).catch(() => {});
-        });
+      const stat = await fs.stat(outMp4);
+      const nodeStream = createReadStream(outMp4);
+      nodeStream.on('close', () => {
+        fs.unlink(outMp4).catch(() => {});
+      });
 
-        const webStream = Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>;
-        const headers = new Headers();
-        headers.set('Content-Type', 'video/mp4');
-        headers.set('Content-Disposition', buildContentDisposition(filename));
-        headers.set('Content-Length', String(stat.size));
-        return new NextResponse(webStream, { status: 200, headers });
-      }
-
-      // Fallback to combined format if adaptive muxing isn't possible
-      const fallbackCombined =
-        combined.find((f) => f.itag === targetItag && f.url) || combined[0];
-      if (fallbackCombined?.url) {
-        const upstream = await fetch(fallbackCombined.url);
-        if (upstream.ok && upstream.body) {
-          const headers = new Headers();
-          headers.set('Content-Type', 'video/mp4');
-          headers.set('Content-Disposition', buildContentDisposition(filename));
-          return new NextResponse(upstream.body, { status: 200, headers });
-        }
-      }
-
-      return NextResponse.json(
-        { error: 'ไม่สามารถดึงไฟล์วิดีโอจาก YouTube ได้' },
-        { status: 502 }
-      );
+      const webStream = Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>;
+      const headers = new Headers();
+      headers.set('Content-Type', 'video/mp4');
+      headers.set('Content-Disposition', buildContentDisposition(filename));
+      headers.set('Content-Length', String(stat.size));
+      return new NextResponse(webStream, { status: 200, headers });
     }
 
     return NextResponse.json(

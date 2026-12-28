@@ -242,26 +242,28 @@ export async function fetchYouTubeInfo(url: string): Promise<VideoInfoResponse> 
 
   if (best1080) {
     const qLabel = best1080.quality_label || `${best1080.height || 1080}p`;
+    const maxHeight = best1080.height || 1080;
     const filename = sanitizeFilename(title, 'mp4');
     options.push({
       id: `yt-mp4-${best1080.itag}`,
       format: 'mp4',
       label: `MP4 ${qLabel}`,
       sublabel: 'ความคมชัดสูงสุด',
-      downloadUrl: `/api/download?platform=youtube&type=mp4&itag=${best1080.itag}&filename=${encodeURIComponent(filename)}&url=${encodeURIComponent(url)}`,
+      downloadUrl: `/api/download?platform=youtube&type=mp4&maxHeight=${maxHeight}&filename=${encodeURIComponent(filename)}&url=${encodeURIComponent(url)}`,
       filename,
       variant: 'primary',
     });
   } else if (combined[0]) {
     const fallback = combined[0];
     const qLabel = fallback.quality_label || `${fallback.height || 360}p`;
+    const maxHeight = fallback.height || 360;
     const filename = sanitizeFilename(title, 'mp4');
     options.push({
       id: `yt-mp4-${fallback.itag}`,
       format: 'mp4',
       label: `MP4 ${qLabel}`,
       sublabel: 'พร้อมเสียง',
-      downloadUrl: `/api/download?platform=youtube&type=mp4&itag=${fallback.itag}&filename=${encodeURIComponent(filename)}&url=${encodeURIComponent(url)}`,
+      downloadUrl: `/api/download?platform=youtube&type=mp4&maxHeight=${maxHeight}&filename=${encodeURIComponent(filename)}&url=${encodeURIComponent(url)}`,
       filename,
       variant: 'primary',
     });
@@ -269,13 +271,14 @@ export async function fetchYouTubeInfo(url: string): Promise<VideoInfoResponse> 
 
   if (best720) {
     const qLabel = best720.quality_label || `${best720.height || 720}p`;
+    const maxHeight = best720.height || 720;
     const filename = sanitizeFilename(`${title}-${qLabel}`, 'mp4');
     options.push({
       id: `yt-mp4-${best720.itag}`,
       format: 'mp4',
       label: `MP4 ${qLabel}`,
       sublabel: 'ขนาดเล็กกว่า',
-      downloadUrl: `/api/download?platform=youtube&type=mp4&itag=${best720.itag}&filename=${encodeURIComponent(filename)}&url=${encodeURIComponent(url)}`,
+      downloadUrl: `/api/download?platform=youtube&type=mp4&maxHeight=${maxHeight}&filename=${encodeURIComponent(filename)}&url=${encodeURIComponent(url)}`,
       filename,
       variant: 'primary',
     });
