@@ -1,3 +1,6 @@
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { Innertube } from 'youtubei.js';
 import type { DownloadOption, Platform, VideoInfoResponse } from './video-types';
 
@@ -196,95 +199,183 @@ export async function getYouTubeClient() {
   return Innertube.create({ generate_session_locally: true });
 }
 
+interface YtDlpJsonFormat {
+  format_id?: string;
+  ext?: string;
+  height?: number;
+  vcodec?: string;
+  acodec?: string;
+  format_note?: string;
+}
+
+interface YtDlpJsonInfo {
+  title?: string;
+  uploader?: string;
+  channel?: string;
+  duration?: number;
+  thumbnail?: string;
+  formats?: YtDlpJsonFormat[];
+}
+
+function fetchYtDlpInfo(url: string): Promise<YtDlpJsonInfo> {
+  const binName = process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp';
+  const localBin = path.join(
+    process.cwd(),
+    'node_modules',
+    'youtube-dl-exec',
+    'bin',
+    binName
+  );
+  const bin = existsSync(localBin) ? localBin : binName;
+
+  return new Promise((resolve, reject) => {
+    const proc = spawn(
+      bin,
+      ['--dump-single-json', '--no-warnings', '--no-playlist', url],
+      { windowsHide: true }
+    );
+    let stdout = '';
+    let stderr = '';
+    proc.stdout.on('data', (c) => {
+      stdout += c.toString();
+    });
+    proc.stderr.on('data', (c) => {
+      stderr += c.toString();
+    });
+    proc.on('error', reject);
+    proc.on('close', (code) => {
+      if (code === 0 && stdout.trim()) {
+        try {
+          resolve(JSON.parse(stdout) as YtDlpJsonInfo);
+        } catch (err) {
+          reject(err);
+        }
+      } else {
+        reject(new Error(stderr.slice(-300) || `yt-dlp exit ${code}`));
+      }
+    });
+  });
+}
+
 export async function fetchYouTubeInfo(url: string): Promise<VideoInfoResponse> {
   const videoId = extractYouTubeVideoId(url);
   if (!videoId) {
     throw new Error('ลิงก์ YouTube ไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง');
   }
 
-  const yt = await getYouTubeClient();
-  const info = await yt.getBasicInfo(videoId, { client: 'IOS' });
-  const basic = info.basic_info;
+  let title = '';
+  let authorName = '';
+  let durationSec = 0;
+  let thumbnail = '';
+  let has1080 = false;
+  let bestHeight = 1080;
+  let has720 = false;
+  let hasFormats = false;
 
-  const title = basic.title || 'วิดีโอ YouTube';
-  const authorName = basic.author || basic.channel?.name || 'youtube';
-  const author = authorName.startsWith('@') ? authorName : `@${authorName}`;
-  const duration = formatDuration(Number(basic.duration || 0));
-  const thumbnails = basic.thumbnail || [];
-  const thumbnail = thumbnails[0]?.url || '';
+  try {
+    const yt = await getYouTubeClient();
+    const info = await yt.getBasicInfo(videoId, { client: 'IOS' });
+    const basic = info.basic_info;
 
-  const adaptive = info.streaming_data?.adaptive_formats || [];
-  const combined = info.streaming_data?.formats || [];
+    const adaptive = info.streaming_data?.adaptive_formats || [];
+    const combined = info.streaming_data?.formats || [];
 
-  const mp4Videos = adaptive
-    .filter(
-      (f) =>
-        f.has_video &&
-        !f.has_audio &&
-        f.url &&
-        f.mime_type?.includes('video/mp4') &&
-        (f.height || 0) <= 1080
-    )
-    .sort((a, b) => {
-      const heightDiff = (b.height || 0) - (a.height || 0);
-      if (heightDiff !== 0) return heightDiff;
-      const aAvc = a.mime_type?.includes('avc1') ? 1 : 0;
-      const bAvc = b.mime_type?.includes('avc1') ? 1 : 0;
-      return bAvc - aAvc;
-    });
+    const mp4Videos = adaptive
+      .filter(
+        (f) =>
+          f.has_video &&
+          !f.has_audio &&
+          f.url &&
+          f.mime_type?.includes('video/mp4') &&
+          (f.height || 0) <= 1080
+      )
+      .sort((a, b) => (b.height || 0) - (a.height || 0));
 
-  const best1080 = mp4Videos[0];
-  const best720 = mp4Videos.find(
-    (f) => (f.height || 0) <= 720 && f.itag !== best1080?.itag
-  );
+    if (mp4Videos.length > 0 || combined.length > 0) {
+      hasFormats = true;
+      title = basic.title || '';
+      authorName = basic.author || basic.channel?.name || '';
+      durationSec = Number(basic.duration || 0);
+      thumbnail = (basic.thumbnail || [])[0]?.url || '';
+      if (mp4Videos[0]) {
+        has1080 = true;
+        bestHeight = mp4Videos[0].height || 1080;
+        has720 = mp4Videos.some(
+          (f) => (f.height || 0) <= 720 && (f.height || 0) < bestHeight
+        );
+      } else if (combined[0]) {
+        has1080 = true;
+        bestHeight = combined[0].height || 360;
+      }
+    }
+  } catch {
+    // Fallback to yt-dlp below
+  }
+
+  if (!hasFormats) {
+    try {
+      const ytdlpData = await fetchYtDlpInfo(url);
+      const videoFormats = (ytdlpData.formats || []).filter(
+        (f) => f.vcodec && f.vcodec !== 'none' && (f.height || 0) <= 1080
+      );
+      if (videoFormats.length > 0) {
+        hasFormats = true;
+        title = ytdlpData.title || '';
+        authorName = ytdlpData.uploader || ytdlpData.channel || '';
+        durationSec = Number(ytdlpData.duration || 0);
+        thumbnail = ytdlpData.thumbnail || '';
+        const sortedHeights = videoFormats
+          .map((f) => f.height || 0)
+          .sort((a, b) => b - a);
+        bestHeight = sortedHeights[0] || 1080;
+        has1080 = true;
+        has720 = sortedHeights.some((h) => h <= 720 && h < bestHeight);
+      }
+    } catch {
+      // Handled below
+    }
+  }
+
+  if (!hasFormats) {
+    throw new Error(
+      'YouTube บล็อกการดึงข้อมูลจากเซิร์ฟเวอร์ Cloud (Vercel) ชั่วคราว กรุณาลองใหม่อีกครั้ง หรือใช้งานบนเครื่องเซิร์ฟเวอร์ส่วนตัว'
+    );
+  }
+
+  const finalTitle = title.trim() || 'วิดีโอ YouTube';
+  const rawAuthor = authorName.trim() || 'youtube';
+  const author = rawAuthor.startsWith('@') ? rawAuthor : `@${rawAuthor}`;
+  const duration = formatDuration(durationSec);
 
   const options: DownloadOption[] = [];
 
-  if (best1080) {
-    const qLabel = best1080.quality_label || `${best1080.height || 1080}p`;
-    const maxHeight = best1080.height || 1080;
-    const filename = sanitizeFilename(title, 'mp4');
+  if (has1080) {
+    const filename = sanitizeFilename(finalTitle, 'mp4');
     options.push({
-      id: `yt-mp4-${best1080.itag}`,
+      id: `yt-mp4-${bestHeight}`,
       format: 'mp4',
-      label: `MP4 ${qLabel}`,
-      sublabel: 'ความคมชัดสูงสุด',
-      downloadUrl: `/api/download?platform=youtube&type=mp4&maxHeight=${maxHeight}&filename=${encodeURIComponent(filename)}&url=${encodeURIComponent(url)}`,
-      filename,
-      variant: 'primary',
-    });
-  } else if (combined[0]) {
-    const fallback = combined[0];
-    const qLabel = fallback.quality_label || `${fallback.height || 360}p`;
-    const maxHeight = fallback.height || 360;
-    const filename = sanitizeFilename(title, 'mp4');
-    options.push({
-      id: `yt-mp4-${fallback.itag}`,
-      format: 'mp4',
-      label: `MP4 ${qLabel}`,
-      sublabel: 'พร้อมเสียง',
-      downloadUrl: `/api/download?platform=youtube&type=mp4&maxHeight=${maxHeight}&filename=${encodeURIComponent(filename)}&url=${encodeURIComponent(url)}`,
+      label: `MP4 ${bestHeight}p`,
+      sublabel: bestHeight >= 1080 ? 'ความคมชัดสูงสุด' : 'พร้อมเสียง',
+      downloadUrl: `/api/download?platform=youtube&type=mp4&maxHeight=${bestHeight}&filename=${encodeURIComponent(filename)}&url=${encodeURIComponent(url)}`,
       filename,
       variant: 'primary',
     });
   }
 
-  if (best720) {
-    const qLabel = best720.quality_label || `${best720.height || 720}p`;
-    const maxHeight = best720.height || 720;
-    const filename = sanitizeFilename(`${title}-${qLabel}`, 'mp4');
+  if (has720) {
+    const filename = sanitizeFilename(`${finalTitle}-720p`, 'mp4');
     options.push({
-      id: `yt-mp4-${best720.itag}`,
+      id: 'yt-mp4-720',
       format: 'mp4',
-      label: `MP4 ${qLabel}`,
+      label: 'MP4 720p',
       sublabel: 'ขนาดเล็กกว่า',
-      downloadUrl: `/api/download?platform=youtube&type=mp4&maxHeight=${maxHeight}&filename=${encodeURIComponent(filename)}&url=${encodeURIComponent(url)}`,
+      downloadUrl: `/api/download?platform=youtube&type=mp4&maxHeight=720&filename=${encodeURIComponent(filename)}&url=${encodeURIComponent(url)}`,
       filename,
       variant: 'primary',
     });
   }
 
-  const filenameMp3 = sanitizeFilename(title, 'mp3');
+  const filenameMp3 = sanitizeFilename(finalTitle, 'mp3');
   options.push({
     id: 'yt-mp3-auto',
     format: 'mp3',
@@ -297,7 +388,7 @@ export async function fetchYouTubeInfo(url: string): Promise<VideoInfoResponse> 
 
   return {
     platform: 'youtube',
-    title,
+    title: finalTitle,
     author,
     duration,
     thumbnail,
