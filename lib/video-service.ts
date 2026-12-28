@@ -1,7 +1,9 @@
 import { spawn } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { chmodSync, createWriteStream, existsSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { Innertube } from 'youtubei.js';
 import type { DownloadOption, Platform, VideoInfoResponse } from './video-types';
 
@@ -270,16 +272,40 @@ export function getYouTubeCookiesArgs(): string[] {
   return ['--cookies', cookiePath];
 }
 
-function fetchYtDlpInfo(url: string): Promise<YtDlpJsonInfo> {
-  const binName = process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp';
-  const localBin = path.join(
-    process.cwd(),
-    'node_modules',
-    'youtube-dl-exec',
-    'bin',
-    binName
+export async function ensureYtDlpBinary(): Promise<string> {
+  if (process.platform === 'win32') {
+    const winBin = path.join(
+      process.cwd(),
+      'node_modules',
+      'youtube-dl-exec',
+      'bin',
+      'yt-dlp.exe'
+    );
+    return existsSync(winBin) ? winBin : 'yt-dlp.exe';
+  }
+
+  // On Linux serverless environments (e.g. Vercel) without python3, use standalone yt-dlp_linux
+  const tmpBin = path.join(os.tmpdir(), 'yt-dlp_linux');
+  if (existsSync(tmpBin)) {
+    return tmpBin;
+  }
+
+  const res = await fetch(
+    'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux'
   );
-  const bin = existsSync(localBin) ? localBin : binName;
+  if (!res.ok || !res.body) {
+    throw new Error(`Failed to download yt-dlp_linux (HTTP ${res.status})`);
+  }
+  const readable = Readable.fromWeb(
+    res.body as unknown as import('node:stream/web').ReadableStream
+  );
+  await pipeline(readable, createWriteStream(tmpBin));
+  chmodSync(tmpBin, 0o755);
+  return tmpBin;
+}
+
+async function fetchYtDlpInfo(url: string): Promise<YtDlpJsonInfo> {
+  const bin = await ensureYtDlpBinary();
   const cookieArgs = getYouTubeCookiesArgs();
 
   return new Promise((resolve, reject) => {

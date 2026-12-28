@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
-import { createReadStream, existsSync, promises as fs } from 'node:fs';
+import { createReadStream, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import ffmpegPath from 'ffmpeg-static';
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  ensureYtDlpBinary,
   extractYouTubeVideoId,
   getYouTubeCookiesArgs,
   sanitizeFilename,
@@ -40,21 +41,6 @@ function buildContentDisposition(filename: string): string {
   const asciiFallback = filename.replace(/[^\x20-\x7E]/g, '_') || 'clip';
   const encoded = encodeURIComponent(filename);
   return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
-}
-
-function getYtDlpBinary(): string {
-  const binName = process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp';
-  const localBin = path.join(
-    process.cwd(),
-    'node_modules',
-    'youtube-dl-exec',
-    'bin',
-    binName
-  );
-  if (existsSync(localBin)) {
-    return localBin;
-  }
-  return binName;
 }
 
 function runProcess(bin: string, args: string[]): Promise<void> {
@@ -138,7 +124,7 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      const ytdlpBin = getYtDlpBinary();
+      const ytdlpBin = await ensureYtDlpBinary();
       const uid = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const ffmpegArgs = ffmpegPath ? ['--ffmpeg-location', ffmpegPath] : [];
       const cookieArgs = getYouTubeCookiesArgs();
