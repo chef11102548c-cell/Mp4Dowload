@@ -128,6 +128,7 @@ export async function GET(request: NextRequest) {
       const uid = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const ffmpegArgs = ffmpegPath ? ['--ffmpeg-location', ffmpegPath] : [];
       const cookieArgs = getYouTubeCookiesArgs();
+      const jsRuntimeArgs = ['--js-runtimes', `node:${process.execPath}`];
 
       if (type === 'mp3') {
         const outTemplate = path.join(os.tmpdir(), `clipload-${uid}.%(ext)s`);
@@ -135,6 +136,7 @@ export async function GET(request: NextRequest) {
 
         await runProcess(ytdlpBin, [
           ...cookieArgs,
+          ...jsRuntimeArgs,
           ...ffmpegArgs,
           '-x',
           '--audio-format',
@@ -166,6 +168,7 @@ export async function GET(request: NextRequest) {
 
       await runProcess(ytdlpBin, [
         ...cookieArgs,
+        ...jsRuntimeArgs,
         ...ffmpegArgs,
         '-f',
         formatSelector,

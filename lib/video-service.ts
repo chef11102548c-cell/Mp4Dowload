@@ -313,6 +313,8 @@ async function fetchYtDlpInfo(url: string): Promise<YtDlpJsonInfo> {
       bin,
       [
         ...cookieArgs,
+        '--js-runtimes',
+        `node:${process.execPath}`,
         '--dump-single-json',
         '--no-warnings',
         '--no-playlist',
