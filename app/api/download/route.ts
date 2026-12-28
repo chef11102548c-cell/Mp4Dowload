@@ -5,7 +5,11 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import ffmpegPath from 'ffmpeg-static';
 import { NextRequest, NextResponse } from 'next/server';
-import { extractYouTubeVideoId, sanitizeFilename } from '@/lib/video-service';
+import {
+  extractYouTubeVideoId,
+  getYouTubeCookiesArgs,
+  sanitizeFilename,
+} from '@/lib/video-service';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -137,12 +141,14 @@ export async function GET(request: NextRequest) {
       const ytdlpBin = getYtDlpBinary();
       const uid = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const ffmpegArgs = ffmpegPath ? ['--ffmpeg-location', ffmpegPath] : [];
+      const cookieArgs = getYouTubeCookiesArgs();
 
       if (type === 'mp3') {
         const outTemplate = path.join(os.tmpdir(), `clipload-${uid}.%(ext)s`);
         const outFile = path.join(os.tmpdir(), `clipload-${uid}.mp3`);
 
         await runProcess(ytdlpBin, [
+          ...cookieArgs,
           ...ffmpegArgs,
           '-x',
           '--audio-format',
@@ -173,6 +179,7 @@ export async function GET(request: NextRequest) {
       const formatSelector = `bestvideo[height<=${maxHeight}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=${maxHeight}]+bestaudio/best[height<=${maxHeight}]`;
 
       await runProcess(ytdlpBin, [
+        ...cookieArgs,
         ...ffmpegArgs,
         '-f',
         formatSelector,

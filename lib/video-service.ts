@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Innertube } from 'youtubei.js';
 import type { DownloadOption, Platform, VideoInfoResponse } from './video-types';
@@ -217,6 +218,31 @@ interface YtDlpJsonInfo {
   formats?: YtDlpJsonFormat[];
 }
 
+export function getYouTubeCookiesArgs(): string[] {
+  const raw = process.env.YOUTUBE_COOKIES?.trim();
+  if (!raw) {
+    return [];
+  }
+
+  let content = raw;
+  if (!raw.includes('\t') && !raw.includes('\n') && !raw.includes('\\n')) {
+    try {
+      const decoded = Buffer.from(raw, 'base64').toString('utf8');
+      if (decoded.includes('\t') || decoded.includes('youtube.com')) {
+        content = decoded;
+      }
+    } catch {
+      // Use raw value as-is
+    }
+  } else if (raw.includes('\\n') && !raw.includes('\n')) {
+    content = raw.replace(/\\n/g, '\n');
+  }
+
+  const cookiePath = path.join(os.tmpdir(), 'clipload-yt-cookies.txt');
+  writeFileSync(cookiePath, content, 'utf8');
+  return ['--cookies', cookiePath];
+}
+
 function fetchYtDlpInfo(url: string): Promise<YtDlpJsonInfo> {
   const binName = process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp';
   const localBin = path.join(
@@ -227,11 +253,18 @@ function fetchYtDlpInfo(url: string): Promise<YtDlpJsonInfo> {
     binName
   );
   const bin = existsSync(localBin) ? localBin : binName;
+  const cookieArgs = getYouTubeCookiesArgs();
 
   return new Promise((resolve, reject) => {
     const proc = spawn(
       bin,
-      ['--dump-single-json', '--no-warnings', '--no-playlist', url],
+      [
+        ...cookieArgs,
+        '--dump-single-json',
+        '--no-warnings',
+        '--no-playlist',
+        url,
+      ],
       { windowsHide: true }
     );
     let stdout = '';
@@ -272,7 +305,27 @@ export async function fetchYouTubeInfo(url: string): Promise<VideoInfoResponse> 
   let has720 = false;
   let hasFormats = false;
 
-  try {
+  const tryYtDlp = async () => {
+    const ytdlpData = await fetchYtDlpInfo(url);
+    const videoFormats = (ytdlpData.formats || []).filter(
+      (f) => f.vcodec && f.vcodec !== 'none' && (f.height || 0) <= 1080
+    );
+    if (videoFormats.length > 0) {
+      hasFormats = true;
+      title = ytdlpData.title || '';
+      authorName = ytdlpData.uploader || ytdlpData.channel || '';
+      durationSec = Number(ytdlpData.duration || 0);
+      thumbnail = ytdlpData.thumbnail || '';
+      const sortedHeights = videoFormats
+        .map((f) => f.height || 0)
+        .sort((a, b) => b - a);
+      bestHeight = sortedHeights[0] || 1080;
+      has1080 = true;
+      has720 = sortedHeights.some((h) => h <= 720 && h < bestHeight);
+    }
+  };
+
+  const tryYoutubeJs = async () => {
     const yt = await getYouTubeClient();
     const info = await yt.getBasicInfo(videoId, { client: 'IOS' });
     const basic = info.basic_info;
@@ -308,31 +361,35 @@ export async function fetchYouTubeInfo(url: string): Promise<VideoInfoResponse> 
         bestHeight = combined[0].height || 360;
       }
     }
-  } catch {
-    // Fallback to yt-dlp below
-  }
+  };
 
-  if (!hasFormats) {
+  const hasCookies = Boolean(process.env.YOUTUBE_COOKIES?.trim());
+
+  if (hasCookies) {
     try {
-      const ytdlpData = await fetchYtDlpInfo(url);
-      const videoFormats = (ytdlpData.formats || []).filter(
-        (f) => f.vcodec && f.vcodec !== 'none' && (f.height || 0) <= 1080
-      );
-      if (videoFormats.length > 0) {
-        hasFormats = true;
-        title = ytdlpData.title || '';
-        authorName = ytdlpData.uploader || ytdlpData.channel || '';
-        durationSec = Number(ytdlpData.duration || 0);
-        thumbnail = ytdlpData.thumbnail || '';
-        const sortedHeights = videoFormats
-          .map((f) => f.height || 0)
-          .sort((a, b) => b - a);
-        bestHeight = sortedHeights[0] || 1080;
-        has1080 = true;
-        has720 = sortedHeights.some((h) => h <= 720 && h < bestHeight);
-      }
+      await tryYtDlp();
     } catch {
-      // Handled below
+      // Fallback to youtubei.js
+    }
+    if (!hasFormats) {
+      try {
+        await tryYoutubeJs();
+      } catch {
+        // Handled below
+      }
+    }
+  } else {
+    try {
+      await tryYoutubeJs();
+    } catch {
+      // Fallback to yt-dlp
+    }
+    if (!hasFormats) {
+      try {
+        await tryYtDlp();
+      } catch {
+        // Handled below
+      }
     }
   }
 
